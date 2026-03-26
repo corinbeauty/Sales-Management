@@ -1,0 +1,410 @@
+<!DOCTYPE html>
+<html lang="zh-TW">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>手舞足道-稽核數據自動化系統</title>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <style>
+        .w-sidebar { width: 160px; }
+        .sidebar-item.active { background-color: #3b82f6; color: white; }
+        .drop-zone { border: 2px dashed #cbd5e1; transition: all 0.3s; height: 80px; }
+        .drop-zone:hover { border-color: #3b82f6; background-color: #f8fafc; }
+        .drop-zone.has-file { border-style: solid; border-color: #22c55e; background-color: #f0fdf4; }
+        .spinner { border: 2px solid #f3f3f3; border-top: 2px solid #3b82f6; border-radius: 50%; width: 16px; height: 16px; animation: spin 1s linear infinite; }
+        @keyframes spin { 0% { transform: rotate(0deg); } 100% { transform: rotate(360deg); } }
+        body { margin: 0; padding: 0; overflow-x: hidden; }
+        .report-table { width: 100%; table-layout: fixed; border-collapse: collapse; }
+        .report-table th, .report-table td { 
+            border: 1px solid #94a3b8; 
+            font-size: 11px; 
+            padding: 4px 1px; 
+            text-align: center; 
+            word-break: break-all;
+            line-height: 1.1;
+        }
+        .report-header-bg { background-color: #d9e1f2; font-weight: bold; }
+        .report-sub-bg { background-color: #f2f2f2; }
+        .diff-alert { background-color: #ffedd5; color: #ea580c; font-weight: bold; }
+        .no-scroll { overflow-x: hidden !important; }
+    </style>
+</head>
+<body class="bg-slate-50 min-h-screen font-sans flex text-slate-900 w-full">
+
+    <!-- Sidebar -->
+    <aside class="w-sidebar bg-white border-r border-slate-200 flex flex-col shadow-lg shrink-0 h-screen sticky top-0">
+        <div class="p-4 border-b border-slate-100 bg-blue-600 text-center">
+            <h1 class="text-white font-black text-sm leading-tight italic">手舞足道<br>稽核數據自動化系統</h1>
+            <p class="text-blue-100 text-[10px] mt-2 font-medium">雙門店稽核模式</p>
+        </div>
+        <nav class="flex-grow p-2 space-y-2 mt-4">
+            <button onclick="switchTab('vouch')" id="tab-vouch" class="sidebar-item w-full flex items-center p-3 rounded-xl text-slate-600 hover:bg-slate-50 transition-all active">
+                <span class="font-bold text-sm">票券統計</span>
+            </button>
+            <button onclick="switchTab('soup')" id="tab-soup" class="sidebar-item w-full flex items-center p-3 rounded-xl text-slate-600 hover:bg-slate-50 transition-all">
+                <span class="font-bold text-sm">雞湯統計</span>
+            </button>
+            <button onclick="switchTab('essence')" id="tab-essence" class="sidebar-item w-full flex items-center p-3 rounded-xl text-slate-600 hover:bg-slate-50 transition-all">
+                <span class="font-bold text-sm">滴雞精統計</span>
+            </button>
+        </nav>
+        <div class="p-4 bg-slate-50 border-t border-slate-200 mt-auto">
+            <div class="flex items-center space-x-2">
+                <div class="w-10 h-10 bg-blue-100 text-blue-600 rounded-full flex items-center justify-center font-black text-sm">V2</div>
+                <div class="text-[10px] font-bold text-slate-500">
+                    系統狀態：<br><span class="text-blue-600 font-black">雙店分析就緒</span>
+                </div>
+            </div>
+        </div>
+    </aside>
+
+    <!-- Main Content -->
+    <main class="flex-1 p-6 overflow-y-auto flex flex-col h-screen no-scroll">
+        <div class="w-full flex-grow">
+            <!-- Analysis Workspace -->
+            <div class="bg-white rounded-2xl shadow-md border border-slate-200 p-6 mb-6">
+                <div class="flex flex-col lg:flex-row justify-between items-start lg:items-center mb-6 gap-4">
+                    <h2 class="text-2xl font-black text-slate-800 tracking-tight">分析工作區 (雙店模式)</h2>
+                    <button id="processBtn" disabled class="bg-blue-600 hover:bg-blue-700 disabled:bg-slate-200 text-white px-8 py-3 rounded-full font-black shadow-lg transition-all active:scale-95 text-sm flex items-center">
+                        <span>執行雙店分析任務</span>
+                        <div id="loading" class="spinner ml-3 hidden"></div>
+                    </button>
+                </div>
+
+                <!-- Store 1 Section -->
+                <div class="mb-6">
+                    <div class="flex items-center mb-3">
+                        <span class="bg-blue-100 text-blue-700 px-3 py-1 rounded-full text-xs font-black mr-2">STORE 1</span>
+                        <h3 class="text-sm font-bold text-slate-600" id="s1_title">門店 1 報表上傳</h3>
+                    </div>
+                    <div class="grid grid-cols-1 md:grid-cols-3 gap-4">
+                        <div class="flex flex-col">
+                            <input type="file" id="s1_vouchFile" class="hidden" accept=".xlsx,.xls">
+                            <div id="s1_vouchDropZone" class="drop-zone rounded-xl cursor-pointer text-center flex flex-col items-center justify-center group">
+                                <span class="font-bold text-slate-400 group-hover:text-blue-600 text-[10px]" id="s1_vouchPrompt">上傳 票券 Excel</span>
+                                <div id="s1_vouchFileName" class="hidden font-black text-blue-700 text-[10px] truncate px-4"></div>
+                            </div>
+                        </div>
+                        <div class="flex flex-col">
+                            <input type="file" id="s1_prodFile" class="hidden" accept=".xlsx,.xls">
+                            <div id="s1_prodDropZone" class="drop-zone rounded-xl cursor-pointer text-center flex flex-col items-center justify-center group">
+                                <span class="font-bold text-slate-400 group-hover:text-amber-600 text-[10px]" id="s1_prodPrompt">上傳 產品 Excel</span>
+                                <div id="s1_prodFileName" class="hidden font-black text-amber-700 text-[10px] truncate px-4"></div>
+                            </div>
+                        </div>
+                        <div class="flex flex-col">
+                            <input type="file" id="s1_salesFile" class="hidden" accept=".xlsx,.xls">
+                            <div id="s1_salesDropZone" class="drop-zone rounded-xl cursor-pointer text-center flex flex-col items-center justify-center group">
+                                <span class="font-bold text-slate-400 group-hover:text-rose-600 text-[10px]" id="s1_salesPrompt">上傳 銷售 Excel</span>
+                                <div id="s1_salesFileName" class="hidden font-black text-rose-700 text-[10px] truncate px-4"></div>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- Store 2 Section -->
+                <div>
+                    <div class="flex items-center mb-3">
+                        <span class="bg-slate-100 text-slate-700 px-3 py-1 rounded-full text-xs font-black mr-2">STORE 2</span>
+                        <h3 class="text-sm font-bold text-slate-600" id="s2_title">門店 2 報表上傳</h3>
+                    </div>
+                    <div class="grid grid-cols-1 md:grid-cols-3 gap-4">
+                        <div class="flex flex-col">
+                            <input type="file" id="s2_vouchFile" class="hidden" accept=".xlsx,.xls">
+                            <div id="s2_vouchDropZone" class="drop-zone rounded-xl cursor-pointer text-center flex flex-col items-center justify-center group">
+                                <span class="font-bold text-slate-400 group-hover:text-blue-600 text-[10px]" id="s2_vouchPrompt">上傳 票券 Excel</span>
+                                <div id="s2_vouchFileName" class="hidden font-black text-blue-700 text-[10px] truncate px-4"></div>
+                            </div>
+                        </div>
+                        <div class="flex flex-col">
+                            <input type="file" id="s2_prodFile" class="hidden" accept=".xlsx,.xls">
+                            <div id="s2_prodDropZone" class="drop-zone rounded-xl cursor-pointer text-center flex flex-col items-center justify-center group">
+                                <span class="font-bold text-slate-400 group-hover:text-amber-600 text-[10px]" id="s2_prodPrompt">上傳 產品 Excel</span>
+                                <div id="s2_prodFileName" class="hidden font-black text-amber-700 text-[10px] truncate px-4"></div>
+                            </div>
+                        </div>
+                        <div class="flex flex-col">
+                            <input type="file" id="s2_salesFile" class="hidden" accept=".xlsx,.xls">
+                            <div id="s2_salesDropZone" class="drop-zone rounded-xl cursor-pointer text-center flex flex-col items-center justify-center group">
+                                <span class="font-bold text-slate-400 group-hover:text-rose-600 text-[10px]" id="s2_salesPrompt">上傳 銷售 Excel</span>
+                                <div id="s2_salesFileName" class="hidden font-black text-rose-700 text-[10px] truncate px-4"></div>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+            </div>
+
+            <!-- Report Output -->
+            <div id="pdfReport" class="bg-white p-3 shadow-xl rounded-2xl border border-slate-200 no-scroll">
+                <div class="text-center mb-4">
+                    <h3 id="reportTitle" class="text-lg font-bold border-b-2 border-slate-800 pb-1 inline-block">請先上傳門店報表</h3>
+                </div>
+                <div id="reportContent" class="w-full">
+                    <p class="text-center text-slate-300 py-20 italic text-sm">尚未分析數據，請先匯入報表檔案。</p>
+                </div>
+            </div>
+        </div>
+    </main>
+
+    <script>
+        // 資料結構定義
+        let storeInputs = {
+            s1: { vouch: null, prod: null, sales: null, shopName: "門店 1" },
+            s2: { vouch: null, prod: null, sales: null, shopName: "門店 2" }
+        };
+        
+        let storeResults = {
+            s1: { vouch: [], soup: [], essence: [] },
+            s2: { vouch: [], soup: [], essence: [] }
+        };
+
+        let currentTab = 'vouch';
+
+        const CONFIG = {
+            vouch: { title: "票券銷售與使用稽核表", codes: ['CK091049', 'CK091019', 'CK091053', 'CK091048', 'CK091058', 'CK091056'], names: ["全身券", "半身券", "全足券", "半足券", "雞湯券", "筋武捫券"] },
+            soup: { title: "雞湯銷售與使用稽核表", 
+                    codes: ['CK018029', 'CK018037', 'CK018038', 'CK018041', 'CK018030', 'CK018031', 'CK018035', 'CK018036', 'CK018042', 'CK018032', 'CK018033', 'CK018034', 'CK018039', 'CK018041-S'], 
+                    names: ["黑蒜頭燉雞湯", "十全藥膳豬腳盅", "素當歸藥膳盅", "雪蓮子燉四寶湯", "何首烏燉雞湯", "人蔘燉雞湯", "四物燉雞湯", "十全藥膳排骨", "紅豆紫米粥", "狗尾草燉雞湯盅", "南洋肉骨茶盅", "麻油燉雞湯盅", "雪蛤人參燉雪耳", "枸己黑木耳甜湯"] 
+            },
+            essence: { title: "滴雞精銷售與使用稽核表", 
+                    codes: ['G001', 'G002', 'G003'], 
+                    names: ["2入滴雞精禮盒-原味", "2入滴雞精禮盒-膠原", "2入滴雞精禮盒-十全"] 
+            }
+        };
+
+        const CK_MAP = {
+            soup: { 'E26':'CK018029', 'E37':'CK018037', 'E38':'CK018038', 'E41':'CK018041', 'E30':'CK018030', 'E31':'CK018031', 'E35':'CK018035', 'E36':'CK018036', 'E42':'CK018042', 'E32':'CK018032', 'E33':'CK018033', 'E34':'CK018034', 'E39':'CK018039', 'E41-S':'CK018041-S' },
+            essence: { 'G001':'G001','G002':'G002','G003':'G003' }, 
+            voucher: (n) => {
+                const norm = String(n || "").replace(/\s/g, "").replace(/劵/g, "券");
+                if(norm.includes('全身')) return 'CK091049';
+                if(norm.includes('半身')) return 'CK091019';
+                if(norm.includes('腳底')||norm.includes('全足')) return 'CK091053';
+                if(norm.includes('半足')) return 'CK091048';
+                if(norm.includes('雞湯') || norm.includes('唐太盅盅品券10+1')) return 'CK091058';
+                if(norm.includes('筋武捫')) return 'CK091056';
+                return null;
+            }
+        };
+
+        const cleanVal = (v) => parseFloat(String(v || 0).replace(/,/g, '')) || 0;
+        
+        function getFuzzyMainName(raw) {
+            let n = String(raw || "").trim();
+            n = n.replace("套餐 - ", "").replace("(外送) ", "");
+            if (n.endsWith("盅")) n = n.slice(0, -1);
+            if (n.endsWith("湯")) n = n.slice(0, -1);
+            return n;
+        }
+
+        // 上傳元件初始化
+        function setupStoreUpload(storeKey, fileType, domId) {
+            const input = document.getElementById(domId + 'File');
+            const zone = document.getElementById(domId + 'DropZone');
+            zone.onclick = () => input.click();
+            input.onchange = (e) => {
+                const f = e.target.files[0];
+                if(f) {
+                    storeInputs[storeKey][fileType] = f;
+                    zone.classList.add('has-file');
+                    document.getElementById(domId+'Prompt').classList.add('hidden');
+                    const fileNameSpan = document.getElementById(domId+'FileName');
+                    fileNameSpan.innerText = f.name;
+                    fileNameSpan.classList.remove('hidden');
+                    
+                    // 自動從檔名偵測店名
+                    if(f.name.includes('_')) {
+                        const detected = f.name.split('_')[0];
+                        storeInputs[storeKey].shopName = detected;
+                        document.getElementById(`${storeKey}_title`).innerText = detected + " 行館";
+                    }
+                    checkProcessable();
+                }
+            };
+        }
+
+        // 初始化所有上傳點
+        ['s1', 's2'].forEach(sk => {
+            setupStoreUpload(sk, 'vouch', sk + '_vouch');
+            setupStoreUpload(sk, 'prod', sk + '_prod');
+            setupStoreUpload(sk, 'sales', sk + '_sales');
+        });
+
+        function checkProcessable() {
+            const s1Ready = storeInputs.s1.vouch && storeInputs.s1.prod;
+            const s2Ready = storeInputs.s2.vouch && storeInputs.s2.prod;
+            document.getElementById('processBtn').disabled = !(s1Ready || s2Ready);
+        }
+
+        function switchTab(tab) {
+            currentTab = tab;
+            document.querySelectorAll('.sidebar-item').forEach(el => el.classList.remove('active'));
+            document.getElementById(`tab-${tab}`).classList.add('active');
+            renderReport();
+        }
+
+        // 核心分析函數 (參數化)
+        async function analyzeStoreData(storeKey) {
+            const input = storeInputs[storeKey];
+            if (!input.vouch || !input.prod) return null;
+
+            let salesMap = {};
+            // 1. 銷售報表預處理
+            if(input.sales) {
+                const dBuf = await input.sales.arrayBuffer();
+                const dWB = XLSX.read(dBuf);
+                const sheetNames = ["票券差異", "雞湯差異", "滴雞精差異"];
+                sheetNames.forEach(s => {
+                    const ws = dWB.Sheets[s];
+                    if(ws) {
+                        const dData = XLSX.utils.sheet_to_json(ws, {header:1});
+                        let rowIdx = dData.findIndex(row => row && row.join('').includes(input.shopName));
+                        if(rowIdx !== -1) {
+                            dData[2].forEach((cell, col) => {
+                                const code = String(cell || "").trim();
+                                if(code.startsWith('CK') || code.startsWith('G')) salesMap[code] = cleanVal(dData[rowIdx][col + 1]);
+                            });
+                        }
+                    }
+                });
+            }
+
+            // 2. 票券分析
+            const vBuf = await input.vouch.arrayBuffer();
+            const vWB = XLSX.read(vBuf);
+            const vData = XLSX.utils.sheet_to_json(vWB.Sheets[vWB.SheetNames[0]], {header:1});
+            let vRes = {};
+            for(let i=4; i<vData.length; i++){
+                const rawName = String(vData[i][2] || "");
+                if(!rawName || rawName.includes("(15週年扭蛋)")) continue; 
+                const ck = CK_MAP.voucher(rawName); if(!ck) continue;
+                const orders = cleanVal(vData[i][3]);
+                const multMatch = rawName.match(/(\d+)\+(\d+)/);
+                let mult = 1;
+                if(multMatch) mult = parseInt(multMatch[1]) + parseInt(multMatch[2]);
+                else if(rawName.includes("買10送2")) mult = 12;
+                const qty = (mult > 1) ? orders * mult : (cleanVal(vData[i][4]) || orders);
+                if(!vRes[ck]) vRes[ck] = { sales:0, usage: salesMap[ck] || 0, ck };
+                vRes[ck].sales += qty;
+            }
+
+            // 3. 產品分析
+            const pBuf = await input.prod.arrayBuffer();
+            const pWB = XLSX.read(pBuf);
+            const pData = XLSX.utils.sheet_to_json(pWB.Sheets[pWB.SheetNames[0]], {header:1});
+            
+            let soupMap = {};
+            let essenceMap = {};
+            const fuzzyConfigSoup = CONFIG.soup.names.map(n => ({ original: n, fuzzy: getFuzzyMainName(n), code: CONFIG.soup.codes[CONFIG.soup.names.indexOf(n)] }));
+
+            for(let i=5; i<pData.length; i++){
+                const code = pData[i][1] ? String(pData[i][1]).trim() : '';
+                const rawName = String(pData[i][2] || '');
+                if(!rawName || rawName.includes('買10送2')) continue;
+                const fuzzyName = getFuzzyMainName(rawName);
+                
+                let salesVal = cleanVal(pData[i][5]) + cleanVal(pData[i][6]) + cleanVal(pData[i][7]);
+                if (code === 'E37') salesVal = 0; 
+
+                let target = fuzzyConfigSoup.find(f => f.fuzzy === fuzzyName);
+                if(target) {
+                    const ck = target.code;
+                    if(!soupMap[ck]) soupMap[ck] = { sales: 0, usage: salesMap[ck] || 0, ck, name: target.original };
+                    soupMap[ck].sales += salesVal; 
+                } 
+                else if(CK_MAP.essence[code]) {
+                    const ck = CK_MAP.essence[code];
+                    if(!essenceMap[ck]) essenceMap[ck] = { sales: 0, usage: salesMap[ck] || 0, ck, name: rawName.replace("套餐 - ", "").trim() };
+                    essenceMap[ck].sales += salesVal;
+                }
+            }
+
+            return {
+                vouch: Object.values(vRes),
+                soup: Object.values(soupMap),
+                essence: Object.values(essenceMap)
+            };
+        }
+
+        document.getElementById('processBtn').onclick = async () => {
+            const loading = document.getElementById('loading');
+            loading.classList.remove('hidden');
+            try {
+                // 分別分析兩個門店
+                if (storeInputs.s1.vouch && storeInputs.s1.prod) {
+                    storeResults.s1 = await analyzeStoreData('s1');
+                }
+                if (storeInputs.s2.vouch && storeInputs.s2.prod) {
+                    storeResults.s2 = await analyzeStoreData('s2');
+                }
+                renderReport();
+            } catch (err) { 
+                alert("雙店報表分析發生錯誤，請檢查檔案內容。"); 
+                console.error(err); 
+            } finally { 
+                loading.classList.add('hidden'); 
+            }
+        };
+
+        function renderReport() {
+            const config = CONFIG[currentTab];
+            const content = document.getElementById('reportContent');
+            document.getElementById('reportTitle').innerText = config.title;
+
+            let html = `<table class="report-table"><thead>`;
+            html += `<tr class="report-header-bg"><th rowspan="2" style="width:25px">區域</th><th rowspan="2" style="width:35px">分店</th>`;
+            
+            // 表頭邏輯
+            if (currentTab === 'essence') {
+                // 滴雞精使用動態列
+                const allEssenceCodes = Array.from(new Set([
+                    ...storeResults.s1.essence.map(i => i.ck),
+                    ...storeResults.s2.essence.map(i => i.ck)
+                ]));
+                if(allEssenceCodes.length === 0) {
+                    allEssenceCodes.push(...CONFIG.essence.codes);
+                }
+                allEssenceCodes.forEach(code => html += `<th colspan="3">${code}</th>`);
+                html += `</tr><tr class="report-sub-bg">`;
+                allEssenceCodes.forEach(code => {
+                    const name = CONFIG.essence.names[CONFIG.essence.codes.indexOf(code)] || "未知產品";
+                    html += `<th colspan="3">${name}</th>`;
+                });
+            } else {
+                config.codes.forEach(code => html += `<th colspan="3">${code}</th>`);
+                html += `</tr><tr class="report-sub-bg">`;
+                config.names.forEach(name => html += `<th colspan="3">${name}</th>`);
+            }
+            
+            html += `</tr><tr><th></th><th></th>`;
+            
+            const activeCodes = currentTab === 'essence' ? 
+                Array.from(new Set([...storeResults.s1.essence.map(i=>i.ck), ...storeResults.s2.essence.map(i=>i.ck)])) : 
+                config.codes;
+            if(currentTab === 'essence' && activeCodes.length === 0) activeCodes.push(...CONFIG.essence.codes);
+
+            for(let i=0; i < activeCodes.length; i++) html += `<th>銷售</th><th>使用</th><th>差異</th>`;
+            html += `</tr></thead><tbody>`;
+
+            // 生成兩店數據行
+            ['s1', 's2'].forEach(sk => {
+                if (storeResults[sk].vouch.length === 0 && storeResults[sk].soup.length === 0) return;
+                
+                html += `<tr><td>中二</td><td>${storeInputs[sk].shopName}</td>`;
+                activeCodes.forEach(ck => {
+                    const found = storeResults[sk][currentTab].find(r => r.ck && r.ck.includes(ck));
+                    const s = found ? found.sales : 0;
+                    const u = found ? found.usage : 0;
+                    const d = u - s;
+                    html += `<td>${s}</td><td>${u}</td><td class="${d !== 0 ? 'diff-alert' : ''}">${d}</td>`;
+                });
+                html += `</tr>`;
+            });
+
+            html += `</tbody></table>`;
+            content.innerHTML = html;
+        }
+    </script>
+</body>
+</html>
